@@ -1,0 +1,9 @@
+// CsWin32: Windows UI Automation surface used by the probe (stage-1 bindings).
+CUIAutomation8
+IUIAutomation2
+IUIAutomationElement
+IUIAutomationTreeWalker
+UIA_PROPERTY_ID
+UIA_PATTERN_ID
+UIA_CONTROLTYPE_ID
+CoInitializeEx

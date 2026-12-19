@@ -1,0 +1,160 @@
+name: Computer harness conformance
+
+# Steps 1-2 of the accessibility conformance plan:
+#   vocabulary  validate the spec and regenerate the OS constants (Linux runner)
+#   ax-headers  regenerate the macOS AX constants from the runner's real Xcode SDK
+#   probe-*     walk a real app's accessibility tree on each OS through the
+#               generated bindings and publish the raw native dump
+# Live probe jobs are report-only (continue-on-error) until they are stable.
+
+on:
+  push:
+    paths: ["computer-harness/**", ".github/workflows/computer-harness-conformance.yml"]
+  pull_request:
+    paths: ["computer-harness/**", ".github/workflows/computer-harness-conformance.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+
+jobs:
+  vocabulary:
+    name: Vocabulary (validate + regenerate OS constants)
+    runs-on: ubuntu-24.04
+    defaults: { run: { working-directory: computer-harness/vocabulary } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install --user pyyaml
+      - name: Validate vocabulary against committed OS constants
+        run: python3 validate_vocabulary.py | tee validate.txt
+      - name: Regenerate OS constants from upstream metadata
+        run: |
+          WORK=$(mktemp -d)
+          cp extract_os_constants.sh accessibility-vocabulary.yaml "$WORK/"
+          (cd "$WORK" && bash extract_os_constants.sh)
+          if diff -ru os-constants "$WORK/os-constants" > constants.diff; then
+            echo "OS constants match upstream." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::Upstream metadata changed; see the constants-diff artifact."
+            echo "Upstream OS constants differ from the committed snapshots:" >> "$GITHUB_STEP_SUMMARY"
+            echo '```diff' >> "$GITHUB_STEP_SUMMARY"; head -200 constants.diff >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Summary
+        if: always()
+        run: |
+          { echo '### Vocabulary validation'; echo '```'; grep -v '^WARN' validate.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: vocabulary-report, path: "computer-harness/vocabulary/validate.txt\ncomputer-harness/vocabulary/constants.diff", if-no-files-found: ignore }
+
+  ax-headers:
+    name: macOS AX constants from the runner SDK
+    runs-on: macos-latest
+    defaults: { run: { working-directory: computer-harness/vocabulary } }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Locate HIServices headers in the active Xcode SDK
+        id: sdk
+        run: |
+          SDK=$(xcrun --show-sdk-path)
+          H=$(find "$SDK/System/Library/Frameworks/ApplicationServices.framework" -type d -name Headers -path '*HIServices.framework*' | head -1)
+          echo "sdk=$SDK" >> "$GITHUB_OUTPUT"; echo "headers=$H" >> "$GITHUB_OUTPUT"
+          echo "SDK: $SDK ($(xcrun --show-sdk-version))"; ls "$H"/AX*.h
+      - name: Regenerate constants with the current SDK
+        env: { AX_HEADERS: "${{ steps.sdk.outputs.headers }}" }
+        run: |
+          WORK=$(mktemp -d)
+          cp extract_os_constants.sh accessibility-vocabulary.yaml "$WORK/"
+          (cd "$WORK" && bash extract_os_constants.sh)
+          mkdir -p ax-current && cp "$WORK"/os-constants/ax_*.txt ax-current/
+          {
+            echo "### macOS AX constants: SDK $(xcrun --show-sdk-version) vs committed snapshot (macOS 11.3 mirror)"
+            for f in ax-current/*.txt; do
+              b=$(basename "$f"); added=$(comm -13 "os-constants/$b" "$f" | wc -l | tr -d ' '); removed=$(comm -23 "os-constants/$b" "$f" | wc -l | tr -d ' ')
+              echo "- \`$b\`: $(wc -l < "$f" | tr -d ' ') entries, +$added / -$removed"
+            done
+            echo; echo "New since 11.3:"; echo '```'; for f in ax-current/*.txt; do comm -13 "os-constants/$(basename "$f")" "$f"; done | head -150; echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Validate the vocabulary against the current SDK's constants
+        run: |
+          python3 -m pip install --user --break-system-packages pyyaml 2>/dev/null || python3 -m pip install --user pyyaml
+          cp ax-current/*.txt os-constants/
+          python3 validate_vocabulary.py | tee validate-current-sdk.txt || true
+          { echo '### Vocabulary vs current macOS SDK'; echo '```'; grep -v '^WARN' validate-current-sdk.txt; echo '```';
+            echo "Warnings: $(grep -c '^WARN' validate-current-sdk.txt) (WebKit/AppKit strings not declared in HIServices headers)"; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: ax-constants-current-sdk, path: "computer-harness/vocabulary/ax-current\ncomputer-harness/vocabulary/validate-current-sdk.txt" }
+
+  probe-linux:
+    name: Probe (Linux, AT-SPI, GTK fixture)
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    defaults: { run: { working-directory: computer-harness } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: "10.0.x" }
+      - name: Install headless accessible desktop
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q xvfb dbus-x11 at-spi2-core python3-gi gir1.2-gtk-3.0
+      - run: dotnet build probe -c Release
+      - name: Walk the GTK fixture
+        run: |
+          scripts/linux-a11y-session.sh probe/bin/Release/net10.0/hpd-a11y-probe \
+            --launch /usr/bin/python3 --arg fixtures/linux/gtk_fixture.py --out dump-linux.json
+      - name: Summary
+        if: always()
+        run: python3 scripts/summarize_dump.py dump-linux.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: probe-linux, path: computer-harness/dump-linux.json, if-no-files-found: ignore }
+
+  probe-windows:
+    name: Probe (Windows, UI Automation, Notepad)
+    runs-on: windows-latest
+    continue-on-error: true
+    defaults: { run: { working-directory: computer-harness, shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: "10.0.x" }
+      - run: dotnet build probe -c Release
+      - name: Walk Notepad
+        run: probe/bin/Release/net10.0/hpd-a11y-probe.exe --launch notepad.exe --app-name Notepad --out dump-windows.json
+      - name: Summary
+        if: always()
+        run: python scripts/summarize_dump.py dump-windows.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: probe-windows, path: computer-harness/dump-windows.json, if-no-files-found: ignore }
+
+  probe-macos:
+    name: Probe (macOS, AX, TextEdit)
+    runs-on: macos-latest
+    continue-on-error: true
+    defaults: { run: { working-directory: computer-harness } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: "10.0.x" }
+      - run: dotnet build probe -c Release
+      - name: Try to grant Accessibility (TCC) to the probe
+        # Hosted runners may refuse this; the probe then reports ax_process_trusted=false.
+        continue-on-error: true
+        run: scripts/macos-grant-accessibility.sh "$PWD/probe/bin/Release/net10.0/hpd-a11y-probe"
+      - name: Walk TextEdit
+        run: |
+          probe/bin/Release/net10.0/hpd-a11y-probe --launch /System/Applications/TextEdit.app/Contents/MacOS/TextEdit \
+            --settle-seconds 5 --out dump-macos.json
+      - name: Summary
+        if: always()
+        run: python3 scripts/summarize_dump.py dump-macos.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: probe-macos, path: computer-harness/dump-macos.json, if-no-files-found: ignore }

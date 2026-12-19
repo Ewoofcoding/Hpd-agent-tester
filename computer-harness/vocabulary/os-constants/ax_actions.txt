@@ -1,0 +1,10 @@
+AXCancel
+AXConfirm
+AXDecrement
+AXIncrement
+AXPick
+AXPress
+AXRaise
+AXShowAlternateUI
+AXShowDefaultUI
+AXShowMenu

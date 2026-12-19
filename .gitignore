@@ -1,0 +1,8 @@
+bin/
+obj/
+*.json.tmp
+computer-harness/dump-*.json
+computer-harness/vocabulary/validate*.txt
+computer-harness/vocabulary/constants.diff
+computer-harness/vocabulary/ax-current/
+__pycache__/

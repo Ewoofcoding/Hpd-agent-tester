@@ -1,0 +1,7 @@
+DwmGetWindowAttribute
+GetWindowPlacement
+IsHungAppWindow
+SendMessageTimeoutW
+SetWinEventHook
+SetWindowPos
+ShowWindowAsync

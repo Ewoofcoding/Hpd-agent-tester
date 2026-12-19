@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Native accessibility probe: one console app for Windows, Linux and macOS.
+    It walks a real application's accessibility tree through the stage-1
+    generated bindings and writes the raw native facts as JSON, so CI can
+    check them against computer-harness/vocabulary.
+
+      Windows  CsWin32 from Win32 metadata        (NativeMethods.txt)
+      Linux    Tmds.DBus.Generator from at-spi2   (AdditionalFiles below)
+      macOS    hand-written P/Invoke              (MacOS/HIServices.cs)
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>Hpd.ComputerHarness.Probe</RootNamespace>
+    <AssemblyName>hpd-a11y-probe</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Platform guards are explicit (OperatingSystem.IsX()); CA1416 would flag every generated Win32 call. -->
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Windows.CsWin32" Version="0.3.382" PrivateAssets="all" />
+    <PackageReference Include="Tmds.DBus.Protocol" Version="0.95.2" />
+    <PackageReference Include="Tmds.DBus.Generator" Version="0.95.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <!-- AT-SPI proxies, generated from the same XML the vocabulary validates against. -->
+  <ItemGroup>
+    <AdditionalFiles Include="../vocabulary/os-constants/atspi-xml/Accessible.xml;../vocabulary/os-constants/atspi-xml/Application.xml;../vocabulary/os-constants/atspi-xml/Component.xml"
+                     GenerateDBusTypes="true" DBusGeneratorMode="Proxy" Namespace="Hpd.ComputerHarness.Probe.Linux.Atspi" Visibility="internal" />
+    <AdditionalFiles Include="dbus-xml/*.xml"
+                     GenerateDBusTypes="true" DBusGeneratorMode="Proxy" Namespace="Hpd.ComputerHarness.Probe.Linux.SessionBus" Visibility="internal" />
+  </ItemGroup>
+
+</Project>
