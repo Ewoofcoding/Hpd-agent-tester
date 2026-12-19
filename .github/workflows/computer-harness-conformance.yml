@@ -28,15 +28,30 @@ jobs:
     defaults: { run: { working-directory: computer-harness/vocabulary } }
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: "10.0.x" }
       - run: python3 -m pip install --user pyyaml
       - name: Validate vocabulary against committed OS constants
         run: python3 validate_vocabulary.py | tee validate.txt
+      - name: Validate physical vocabulary against committed OS constants
+        run: python3 validate_physical.py | tee validate-physical.txt
+      - name: Regenerate physical constants from upstream metadata
+        run: |
+          WORK=$(mktemp -d)
+          cp -r extract_physical_constants.sh tools "$WORK/"
+          (cd "$WORK" && bash extract_physical_constants.sh)
+          if diff -ru os-constants/physical "$WORK/os-constants/physical" > physical-constants.diff; then
+            echo "Physical constants match upstream." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::Upstream input/capture metadata changed; see the vocabulary-report artifact."
+            { echo "Upstream physical constants differ:"; echo '```diff'; head -200 physical-constants.diff; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Regenerate OS constants from upstream metadata
         run: |
           WORK=$(mktemp -d)
-          cp extract_os_constants.sh accessibility-vocabulary.yaml "$WORK/"
+          cp -r extract_os_constants.sh accessibility-vocabulary.yaml tools "$WORK/"
           (cd "$WORK" && bash extract_os_constants.sh)
-          if diff -ru os-constants "$WORK/os-constants" > constants.diff; then
+          if diff -ru -x physical os-constants "$WORK/os-constants" > constants.diff; then
             echo "OS constants match upstream." | tee -a "$GITHUB_STEP_SUMMARY"
           else
             echo "::warning::Upstream metadata changed; see the constants-diff artifact."
@@ -46,10 +61,11 @@ jobs:
       - name: Summary
         if: always()
         run: |
-          { echo '### Vocabulary validation'; echo '```'; grep -v '^WARN' validate.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo '### Vocabulary validation'; echo '```'; grep -v '^WARN' validate.txt; echo '```';
+            echo '### Physical vocabulary validation'; echo '```'; cat validate-physical.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: vocabulary-report, path: "computer-harness/vocabulary/validate.txt\ncomputer-harness/vocabulary/constants.diff", if-no-files-found: ignore }
+        with: { name: vocabulary-report, path: "computer-harness/vocabulary/validate*.txt\ncomputer-harness/vocabulary/*constants.diff", if-no-files-found: ignore }
 
   ax-headers:
     name: macOS AX constants from the runner SDK
@@ -57,6 +73,8 @@ jobs:
     defaults: { run: { working-directory: computer-harness/vocabulary } }
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: "10.0.x" }
       - name: Locate HIServices headers in the active Xcode SDK
         id: sdk
         run: |
@@ -68,7 +86,7 @@ jobs:
         env: { AX_HEADERS: "${{ steps.sdk.outputs.headers }}" }
         run: |
           WORK=$(mktemp -d)
-          cp extract_os_constants.sh accessibility-vocabulary.yaml "$WORK/"
+          cp -r extract_os_constants.sh accessibility-vocabulary.yaml tools "$WORK/"
           (cd "$WORK" && bash extract_os_constants.sh)
           mkdir -p ax-current && cp "$WORK"/os-constants/ax_*.txt ax-current/
           {

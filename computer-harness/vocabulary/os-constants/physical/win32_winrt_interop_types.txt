@@ -1,0 +1,6 @@
+System.WinRT.Direct3D11.Apis
+System.WinRT.Direct3D11.IDirect3DDxgiInterfaceAccess
+System.WinRT.Graphics.Capture.Apis
+System.WinRT.Graphics.Capture.IGraphicsCaptureItemInterop
+System.WinRT.Graphics.Capture.IMonitorGraphicsCaptureItemInterop
+System.WinRT.Graphics.Capture.IWindowGraphicsCaptureItemInterop

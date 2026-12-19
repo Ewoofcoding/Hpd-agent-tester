@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Regenerate os-constants/ from the native accessibility metadata.
-# Needs: curl, unzip, git, python3, strings.  Run from this directory.
+# Needs: curl, unzip, git, python3 and the .NET 10 SDK.  Run from this directory.
 #   WIN32META_VERSION  Microsoft.Windows.SDK.Win32Metadata version (default below)
 #   AX_HEADERS         path to HIServices.framework/Headers from a current Xcode SDK
 #                      (default: a public SDK mirror, which stops at macOS 11.3)
 set -euo pipefail
 OUT="$(pwd)/os-constants"
 SPEC="$(pwd)/accessibility-vocabulary.yaml"
+SPEC_DIR="$(pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$OUT/atspi-xml"
@@ -17,16 +18,20 @@ V="${WIN32META_VERSION:-71.0.52-preview}"
 curl -fsSL -o meta.nupkg \
   "https://api.nuget.org/v3-flatcontainer/microsoft.windows.sdk.win32metadata/$V/microsoft.windows.sdk.win32metadata.$V.nupkg"
 unzip -q meta.nupkg -d meta
-strings -n 6 meta/Windows.Win32.winmd > winmd.txt
-grep -xE 'UIA_[A-Za-z0-9]+ControlTypeId' winmd.txt | sed -E 's/UIA_(.*)ControlTypeId/\1/' | sort -u > "$OUT/uia_control_types.txt"
-grep -xE 'UIA_[A-Za-z0-9]+PatternId'     winmd.txt | sed -E 's/UIA_(.*)PatternId/\1/'     | sort -u > "$OUT/uia_patterns.txt"
-grep -xE 'UIA_[A-Za-z0-9]+PropertyId'    winmd.txt | sed -E 's/UIA_(.*)PropertyId/\1/'    | sort -u > "$OUT/uia_properties.txt"
-grep -xE 'UIA_[A-Za-z0-9_]+EventId'      winmd.txt | sed -E 's/UIA_(.*)EventId/\1/'       | sort -u > "$OUT/uia_events.txt"
-# Win32 functions the spec names (win32: keys) that exist in the metadata.
+# Read the metadata with System.Reflection.Metadata (tools/winmd-dump), not
+# `strings`: the string heap stores some names only as the tail of a longer one.
+dotnet build -c Release -o winmd-dump "$SPEC_DIR/tools/winmd-dump" >/dev/null
+./winmd-dump/winmd-dump meta/Windows.Win32.winmd Windows.Win32 > winmd.txt
+uia() { grep -E "^field Windows\.Win32\.UI\.Accessibility\.[A-Za-z_]+\.UIA_[A-Za-z0-9_]+$1\$" winmd.txt | sed -E "s/.*\.UIA_(.*)$1\$/\1/" | sort -u; }
+uia ControlTypeId > "$OUT/uia_control_types.txt"
+uia PatternId     > "$OUT/uia_patterns.txt"
+uia PropertyId    > "$OUT/uia_properties.txt"
+uia EventId       > "$OUT/uia_events.txt"
+# Win32 functions the spec names (win32: keys) that the metadata declares.
 python3 - "$SPEC" winmd.txt > "$OUT/win32_functions.txt" <<'PY'
 import re, sys
 spec = open(sys.argv[1]).read()
-have = set(open(sys.argv[2]).read().split("\n"))
+have = {l.rsplit(".", 1)[-1] for l in open(sys.argv[2]).read().split("\n") if l.startswith("method ") and ".Apis." in l}
 want = set()
 for m in re.finditer(r"win32:\s*(\[[^\]]*\]|[A-Za-z0-9_]+)", spec):
     want |= set(re.findall(r"[A-Za-z0-9_]+", m.group(1)))

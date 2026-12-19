@@ -1,4 +1,4 @@
-# Accessibility vocabulary (draft)
+# Computer harness vocabularies (draft)
 
 One platform-neutral vocabulary for the HPD computer harness's accessibility
 layer, mapped onto Windows UI Automation, Linux AT-SPI2 and macOS AX. A source
@@ -12,11 +12,38 @@ enums. Physical input and screen capture are a separate layer and are not here.
 | `validate_vocabulary.py` | Checks every native token against `os-constants/`, coverage, and conflicting claims |
 | `extract_os_constants.sh` | Regenerates `os-constants/` from Win32 metadata, at-spi2-core and the AX headers |
 | `os-constants/` | Snapshots of the native constant lists (and the at-spi2 D-Bus XML) |
+| `physical-vocabulary.yaml` | The physical layer: modifiers, 114 keys, text typing, pointer, coordinate spaces, capture, 38 input/capture routes as data (effects, requirements, evidence), ladders, policies, refusal codes, timing defaults |
+| `validate_physical.py` | Checks every physical token against `os-constants/physical/`, key-name collisions, route references and effects |
+| `extract_physical_constants.sh` | Regenerates `os-constants/physical/` from Win32 metadata, xcb-proto, xorgproto, kernel evdev codes, Wayland/wlroots/libei protocol XML, portal/Mutter/KWin D-Bus XML and the macOS CoreGraphics/HIToolbox headers |
+| `tools/winmd-dump/` | Reads a `.winmd` with System.Reflection.Metadata; both extraction scripts use it instead of `strings`, which drops short names (`VK_F1`) and names stored as the tail of a longer string |
 
 ```bash
-python3 validate_vocabulary.py            # errors fail; macOS WebKit strings warn
+python3 validate_vocabulary.py            # accessibility; errors fail, macOS WebKit strings warn
+python3 validate_physical.py              # physical layer
 python3 validate_vocabulary.py --strict   # warnings fail too
 ```
+
+## Physical vocabulary (v0.1)
+
+Every input and capture interface the three references use is machine-readable:
+Win32 metadata (SendInput, synthetic pointer injection, PrintWindow, DXGI, DPI,
+247 virtual keys); xcb-proto XTest and 2,512 X keysyms; evdev codes; Wayland
+virtual keyboard/pointer, screencopy and the standard ext-image-capture
+protocols; libei; the RemoteDesktop/ScreenCast/Screenshot portals, Mutter and
+KWin D-Bus; macOS CGEvent (incl. CGEventPostToPid) and 119 kVK codes.
+Windows.Graphics.Capture is WinRT (from the windows10.0 TFM projection, not
+Win32 metadata) and ScreenCaptureKit comes from the Microsoft.macOS bindings.
+
+Validation: 0 errors; 1 warning (`kVK_ContextualMenu` is newer than the macOS
+11.3 headers). Key coverage: Windows, X11 and Wayland 114/114, macOS 103/114
+(no Insert/Print/Pause/Num/Scroll Lock/F21-24 keys).
+
+HPD decisions where the references disagree are marked `hpd:`: `delete` is
+refused as ambiguous (backspace on macOS vs forward delete elsewhere, and AD
+reads it as backspace everywhere); `primary` is the cross-OS shortcut modifier;
+`wheel` and `middle` both mean the middle button; scroll is asked in notches
+with 100 px per notch. Private SkyLight routes are `private: true` and opt-in.
+
 
 ## Status of the draft (v0.2)
 

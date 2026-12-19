@@ -1,0 +1,4 @@
+XTest.CompareCursor
+XTest.FakeInput
+XTest.GetVersion
+XTest.GrabControl
