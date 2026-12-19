@@ -7,11 +7,9 @@ name: Computer harness conformance
 #               generated bindings and publish the raw native dump
 # Live probe jobs are report-only (continue-on-error) until they are stable.
 
+# Runs only when started by hand. The same jobs also run from HPD-AI/HPD-AI-Framework
+# (.github/workflows/computer-harness-conformance.yml), which checks out this repository.
 on:
-  push:
-    paths: ["computer-harness/**", ".github/workflows/computer-harness-conformance.yml"]
-  pull_request:
-    paths: ["computer-harness/**", ".github/workflows/computer-harness-conformance.yml"]
   workflow_dispatch:
 
 permissions:
