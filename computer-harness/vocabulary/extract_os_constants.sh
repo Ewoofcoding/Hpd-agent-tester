@@ -22,7 +22,7 @@ unzip -q meta.nupkg -d meta
 # `strings`: the string heap stores some names only as the tail of a longer one.
 dotnet build -c Release -o winmd-dump "$SPEC_DIR/tools/winmd-dump" >/dev/null
 ./winmd-dump/winmd-dump meta/Windows.Win32.winmd Windows.Win32 > winmd.txt
-uia() { grep -E "^field Windows\.Win32\.UI\.Accessibility\.[A-Za-z_]+\.UIA_[A-Za-z0-9_]+$1\$" winmd.txt | sed -E "s/.*\.UIA_(.*)$1\$/\1/" | sort -u; }
+uia() { grep -E "^field Windows\.Win32\.UI\.Accessibility\.[A-Za-z_]+\.UIA_[A-Za-z0-9_]+$1( |\$)" winmd.txt | sed -E "s/^field [^ ]*\.UIA_([A-Za-z0-9_]+)$1( .*)?\$/\1/" | sort -u; }
 uia ControlTypeId > "$OUT/uia_control_types.txt"
 uia PatternId     > "$OUT/uia_patterns.txt"
 uia PropertyId    > "$OUT/uia_properties.txt"

@@ -22,17 +22,18 @@ curl -fsSL -o meta.nupkg \
 unzip -q meta.nupkg -d meta
 dotnet build -c Release -o winmd-dump "$HERE/tools/winmd-dump" >/dev/null
 ./winmd-dump/winmd-dump meta/Windows.Win32.winmd Windows.Win32 > winmd.txt
+# Name and value per line: the generator emits numeric key codes.
 grep -E '^field Windows\.Win32\.UI\.Input\.KeyboardAndMouse\.VIRTUAL_KEY\.VK_' winmd.txt \
-  | sed -E 's/.*\.(VK_[A-Z0-9_]+)$/\1/' | sort -u > "$OUT/win32_virtual_keys.txt"
+  | sed -E 's/^field [^ ]*\.(VK_[A-Z0-9_]+) (.*)$/\1 \2/' | sort -u > "$OUT/win32_virtual_keys.txt"
 # Functions of the namespaces the physical layer uses, as Namespace.Function.
 NS='UI\.Input\.KeyboardAndMouse|UI\.Input\.Pointer|UI\.Controls|UI\.WindowsAndMessaging|Graphics\.Gdi|UI\.HiDpi|Graphics\.Dwm|Graphics\.Dxgi|Graphics\.Direct3D11|System\.WinRT\.Direct3D11|Storage\.Xps|Security|System\.Threading'
 grep -E "^method Windows\.Win32\.($NS)\.Apis\.[A-Za-z0-9_]+$" winmd.txt \
   | sed -E 's/^method Windows\.Win32\.(.*)\.Apis\.([A-Za-z0-9_]+)$/\1.\2/' | sort -u > "$OUT/win32_functions.txt"
 # Loose constants of those namespaces plus the members of the flag enums the spec names.
 ENUMS='MOUSE_EVENT_FLAGS|KEYBD_EVENT_FLAGS|INPUT_TYPE|POINTER_FLAGS|POINTER_INPUT_TYPE|DWMWINDOWATTRIBUTE|SHOW_WINDOW_CMD|SET_WINDOW_POS_FLAGS|TOKEN_INFORMATION_CLASS|ROP_CODE|SYSTEM_PARAMETERS_INFO_ACTION|SYSTEM_METRICS_INDEX|DPI_AWARENESS'
-{ grep -E "^field Windows\.Win32\.($NS)\.Apis\.[A-Za-z0-9_]+$" winmd.txt
-  grep -E "^field Windows\.Win32\.[A-Za-z.]+\.($ENUMS)\.[A-Za-z0-9_]+$" winmd.txt
-} | sed -E 's/.*\.([A-Za-z0-9_]+)$/\1/' | sort -u > "$OUT/win32_constants.txt"
+{ grep -E "^field Windows\.Win32\.($NS)\.Apis\.[A-Za-z0-9_]+( |$)" winmd.txt
+  grep -E "^field Windows\.Win32\.[A-Za-z.]+\.($ENUMS)\.[A-Za-z0-9_]+( |$)" winmd.txt
+} | sed -E 's/^field [^ ]*\.([A-Za-z0-9_]+)( (.*))?$/\1 \3/; s/ +$//' | sort -u > "$OUT/win32_constants.txt"
 grep -E '^type Windows\.Win32\.System\.WinRT\.(Graphics\.Capture|Direct3D11)\.' winmd.txt \
   | sed -E 's/^type Windows\.Win32\.([^ ]+) .*/\1/' | sort -u > "$OUT/win32_winrt_interop_types.txt"
 
@@ -40,8 +41,8 @@ grep -E '^type Windows\.Win32\.System\.WinRT\.(Graphics\.Capture|Direct3D11)\.' 
 clone https://gitlab.freedesktop.org/xorg/proto/xcbproto.git xcbproto
 clone https://gitlab.freedesktop.org/xorg/proto/xorgproto.git xorgproto
 grep -oE '<request name="[A-Za-z]+"' xcbproto/src/xtest.xml | sed -E 's/.*"(.*)"/XTest.\1/' | sort -u > "$OUT/x11_xtest_requests.txt"
-grep -hoE '^#define (XF86)?XK_[A-Za-z0-9_]+' xorgproto/include/X11/keysymdef.h xorgproto/include/X11/XF86keysym.h \
-  | sed -E 's/^#define //' | sort -u > "$OUT/x11_keysyms.txt"
+grep -hoE '^#define (XF86)?XK_[A-Za-z0-9_]+ +[^ /]+' xorgproto/include/X11/keysymdef.h xorgproto/include/X11/XF86keysym.h \
+  | sed -E 's/^#define ([^ ]+) +([^ ]+)$/\1 \2/' | sort -u > "$OUT/x11_keysyms.txt"
 
 # --- Linux evdev codes (kernel uapi): used by Wayland virtual keyboards and libei --
 EVDEV="${EVDEV_HEADER:-/usr/include/linux/input-event-codes.h}"
@@ -49,7 +50,7 @@ if [[ ! -f "$EVDEV" ]]; then
   curl -fsSL -o input-event-codes.h https://raw.githubusercontent.com/torvalds/linux/master/include/uapi/linux/input-event-codes.h
   EVDEV=input-event-codes.h
 fi
-grep -oE '^#define (KEY|BTN)_[A-Z0-9_]+' "$EVDEV" | sed -E 's/^#define //' | sort -u > "$OUT/linux_evdev_codes.txt"
+grep -oE '^#define (KEY|BTN)_[A-Z0-9_]+[[:space:]]+[^[:space:]/]+' "$EVDEV" | sed -E 's/^#define ([^[:space:]]+)[[:space:]]+(.*)$/\1 \2/' | sort -u > "$OUT/linux_evdev_codes.txt"
 
 # --- Linux Wayland: protocol XML, as interface.request -------------------------
 clone https://gitlab.freedesktop.org/wayland/wayland-protocols.git wayland-protocols
@@ -122,6 +123,6 @@ grep -hoE '\bCG(Event|Window|Display|Preflight|Request|Warp|AssociateMouse|GetAc
   | tr -d ' (' | sort -u > "$OUT/macos_cg_functions.txt"
 grep -hoE '\bkCG(MouseEvent|KeyboardEvent|ScrollWheelEvent|EventFlagMask|EventSourceState|ScrollEventUnit|HIDEventTap|SessionEventTap|AnnotatedSessionEventTap|EventLeftMouse|EventRightMouse|EventOtherMouse|EventMouseMoved|EventKey|EventScrollWheel|EventFlagsChanged|MouseButton)[A-Za-z0-9]*' "$CG"/CGEventTypes.h \
   | sort -u > "$OUT/macos_cg_constants.txt"
-grep -oE '^\s+kVK_[A-Za-z0-9_]+' "$EV" | tr -d ' \t' | sort -u > "$OUT/macos_virtual_keys.txt"
+grep -oE '^[[:space:]]+kVK_[A-Za-z0-9_]+[[:space:]]*=[[:space:]]*0x[0-9A-Fa-f]+' "$EV" | sed -E 's/^[[:space:]]+(kVK_[A-Za-z0-9_]+)[[:space:]]*=[[:space:]]*(0x[0-9A-Fa-f]+)$/\1 \2/' | sort -u > "$OUT/macos_virtual_keys.txt"
 
 wc -l "$OUT"/*.txt

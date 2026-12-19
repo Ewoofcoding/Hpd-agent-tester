@@ -25,7 +25,8 @@ P = HERE / "os-constants" / "physical"
 
 
 def load(name):
-    return {l.strip() for l in (P / name).read_text().splitlines() if l.strip()}
+    # A snapshot line is "NAME" or "NAME VALUE"; validation needs the name.
+    return {l.split()[0] for l in (P / name).read_text().splitlines() if l.strip()}
 
 
 win32_fn = {l.rsplit(".", 1)[-1] for l in load("win32_functions.txt")}

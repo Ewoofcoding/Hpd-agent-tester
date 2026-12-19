@@ -105,6 +105,10 @@ def check_conditions(os_, conds, where, soft):
             elif key == "parent_role":
                 if val not in roles:
                     errors.append(f"{where}: parent_role '{val}' is not a canonical role")
+            elif key in ("action_name", "xml_role"):
+                pass  # toolkit-defined values (Action.GetName, the xml-roles attribute); not in the protocol metadata
+            else:
+                errors.append(f"{where}: unknown condition '{key}'")
 
 
 # ---- roles ---------------------------------------------------------------
@@ -154,7 +158,7 @@ for sname, s in spec["states"].items():
         if os_ == "uia":
             check_conditions(os_, [{k: v} for k, v in src.items() if k in ("property_true", "property_equals")], where, soft)
         elif os_ == "atspi":
-            for st in as_list(src.get("state")) + as_list(src.get("states")) + as_list(src.get("not_states")):
+            for st in as_list(src.get("state")) + as_list(src.get("states")) + as_list(src.get("not_states")) + as_list(src.get("any_states")):
                 check("atspi_state", st, where, soft)
             for rr in as_list(src.get("role_is")) + as_list(src.get("applies_to_roles")):
                 check("atspi_role", rr, where, soft)
