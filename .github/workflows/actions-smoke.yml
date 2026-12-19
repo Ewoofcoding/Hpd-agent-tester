@@ -1,0 +1,9 @@
+name: Actions smoke (temporary)
+on:
+  push:
+    paths: [".github/workflows/actions-smoke.yml"]
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo "actions can start on this repo"
